@@ -22,11 +22,13 @@ if (empty($items)) {
     exit;
 }
 
+$zones = getDeliveryZones();
 $errors = [];
 $form = [
     'customer_name' => '',
     'phone' => '',
     'shipping_address' => '',
+    'delivery_zone' => getSelectedDeliveryZone(),
     'payment_method' => 'Cash on Delivery',
 ];
 
@@ -44,17 +46,22 @@ if (isset($_SESSION['checkout_form'])) {
     }
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? '';
+$form['delivery_zone'] = getSelectedDeliveryZone();
 
-    $form['customer_name'] = trim($_POST['customer_name'] ?? '');
-    $form['phone'] = trim($_POST['phone'] ?? '');
-    $form['shipping_address'] = trim($_POST['shipping_address'] ?? '');
-    $form['payment_method'] = $_POST['payment_method'] ?? 'Cash on Delivery';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = readInputText($_POST, 'action');
+    $postedZone = readInputText($_POST, 'delivery_zone');
+    $zoneIsValid = setSelectedDeliveryZone($postedZone);
+
+    $form['customer_name'] = trim(readInputText($_POST, 'customer_name'));
+    $form['phone'] = trim(readInputText($_POST, 'phone'));
+    $form['shipping_address'] = trim(readInputText($_POST, 'shipping_address'));
+    $form['delivery_zone'] = getSelectedDeliveryZone();
+    $form['payment_method'] = readInputText($_POST, 'payment_method', 'Cash on Delivery');
     $_SESSION['checkout_form'] = $form;
 
     if ($action === 'apply_coupon') {
-        applyCoupon($pdo, $_POST['code'] ?? '');
+        applyCoupon($pdo, readInputText($_POST, 'code'));
         header('Location: checkout.php');
         exit;
     }
@@ -81,6 +88,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Please enter your shipping address.';
         }
 
+        if (!$zoneIsValid) {
+            $errors[] = 'Please choose a delivery area: Inside Dhaka Metro or Outside Dhaka.';
+        }
+
         if (!isset($paymentMethods[$form['payment_method']])) {
             $errors[] = 'Please choose a payment method.';
             $form['payment_method'] = 'Cash on Delivery';
@@ -94,7 +105,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$totals = calculateTotals($items, $coupon);
+$totals = calculateTotals($items, $coupon, $form['delivery_zone']);
+$baseTotal = $totals['subtotal'] - $totals['discount'];
 
 $pageTitle = 'Checkout';
 require_once 'includes/header.php';
@@ -142,8 +154,36 @@ require_once 'includes/header.php';
                         </div>
                         <div class="col-12">
                             <label for="shipping_address" class="form-label">Shipping Address</label>
-                            <textarea class="form-control" id="shipping_address" name="shipping_address" rows="3" placeholder="House, road, area, city" required><?= e($form['shipping_address']) ?></textarea>
+                            <textarea class="form-control" id="shipping_address" name="shipping_address" rows="3" placeholder="House, road, area, thana or upazila, district" required><?= e($form['shipping_address']) ?></textarea>
                         </div>
+                    </div>
+
+                    <h2 class="h6 fw-semibold mb-1">Delivery Area</h2>
+                    <p class="small text-body-secondary mb-3">We deliver to all 64 districts of Bangladesh. Delivery is free on orders of BDT <?= e(number_format(getFreeDeliveryThreshold())) ?> or more.</p>
+                    <div class="row g-2 mb-4">
+                        <?php foreach ($zones as $zoneKey => $zone): ?>
+                            <?php
+                            $zoneId = 'zone' . md5($zoneKey);
+                            $zoneFee = calculateShippingFee($totals['subtotal'], $zoneKey);
+                            ?>
+                            <div class="col-sm-6">
+                                <label class="delivery-option h-100" for="<?= $zoneId ?>">
+                                    <input class="form-check-input" type="radio" name="delivery_zone" id="<?= $zoneId ?>" value="<?= e($zoneKey) ?>" data-fee="<?= e($zoneFee) ?>" data-standard-fee="<?= e($zone['fee']) ?>" data-label="<?= e($zone['label']) ?>" <?= $form['delivery_zone'] === $zoneKey ? 'checked' : '' ?> required>
+                                    <span class="delivery-option-body">
+                                        <span class="delivery-option-title"><i class="bi <?= e($zone['icon']) ?>" aria-hidden="true"></i> <?= e($zone['label']) ?></span>
+                                        <span class="delivery-option-meta">
+                                            <?= e($zone['days']) ?> &middot;
+                                            <?php if ($zoneFee > 0): ?>
+                                                BDT <?= e(number_format($zoneFee, 2)) ?>
+                                            <?php else: ?>
+                                                <span class="shipping-free">FREE</span>
+                                            <?php endif; ?>
+                                        </span>
+                                        <span class="delivery-option-note"><?= e($zone['note']) ?></span>
+                                    </span>
+                                </label>
+                            </div>
+                        <?php endforeach; ?>
                     </div>
 
                     <h2 class="h6 fw-semibold mb-3">Payment Method</h2>
@@ -174,8 +214,10 @@ require_once 'includes/header.php';
 
     <div class="col-lg-5">
         <div class="card border-0 shadow-sm">
-            <div class="card-body p-4">
+            <div class="card-body p-4" id="checkoutSummary" data-base-total="<?= e($baseTotal) ?>">
                 <h2 class="h6 fw-semibold mb-3">Order Summary</h2>
+
+                <?= renderFreeDeliveryProgress($totals['subtotal']) ?>
 
                 <ul class="list-unstyled mb-3">
                     <?php foreach ($items as $item): ?>
@@ -215,10 +257,14 @@ require_once 'includes/header.php';
                     <span class="text-body-secondary">Discount (<?= $totals['discount_percent'] ?>%)</span>
                     <span class="<?= $totals['discount'] > 0 ? 'text-success' : '' ?>">- BDT <?= number_format($totals['discount'], 2) ?></span>
                 </div>
+                <div class="d-flex justify-content-between gap-2 mb-1">
+                    <span class="text-body-secondary">Delivery <span class="small" id="deliveryZoneDisplay">(<?= e($totals['delivery_label']) ?>)</span></span>
+                    <span class="text-nowrap" id="deliveryFeeDisplay"><?= renderShippingAmount($totals['shipping_fee'], $totals['standard_fee']) ?></span>
+                </div>
                 <hr>
                 <div class="d-flex justify-content-between fs-5 fw-bold">
                     <span>Grand Total</span>
-                    <span>BDT <?= number_format($totals['grand_total'], 2) ?></span>
+                    <span id="grandTotalDisplay">BDT <?= number_format($totals['grand_total'], 2) ?></span>
                 </div>
             </div>
         </div>
@@ -236,6 +282,47 @@ require_once 'includes/header.php';
             }
         });
     }
+
+    const checkoutSummary = document.getElementById('checkoutSummary');
+    const deliveryFeeDisplay = document.getElementById('deliveryFeeDisplay');
+    const deliveryZoneDisplay = document.getElementById('deliveryZoneDisplay');
+    const grandTotalDisplay = document.getElementById('grandTotalDisplay');
+
+    function formatTaka(value) {
+        return 'BDT ' + Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function showDeliveryFee(fee, standardFee) {
+        deliveryFeeDisplay.textContent = '';
+
+        if (fee > 0) {
+            deliveryFeeDisplay.textContent = formatTaka(fee);
+            return;
+        }
+
+        const freeLabel = document.createElement('span');
+        freeLabel.className = 'shipping-free';
+
+        if (standardFee > 0) {
+            const oldFee = document.createElement('s');
+            oldFee.className = 'text-body-secondary fw-normal me-1';
+            oldFee.textContent = formatTaka(standardFee);
+            freeLabel.appendChild(oldFee);
+        }
+
+        freeLabel.appendChild(document.createTextNode('FREE'));
+        deliveryFeeDisplay.appendChild(freeLabel);
+    }
+
+    document.querySelectorAll('input[name="delivery_zone"]').forEach(function (zoneInput) {
+        zoneInput.addEventListener('change', function () {
+            const fee = Number(zoneInput.dataset.fee);
+
+            deliveryZoneDisplay.textContent = '(' + zoneInput.dataset.label + ')';
+            showDeliveryFee(fee, Number(zoneInput.dataset.standardFee));
+            grandTotalDisplay.textContent = formatTaka(Number(checkoutSummary.dataset.baseTotal) + fee);
+        });
+    });
 </script>
 
 <?php require_once 'includes/footer.php'; ?>

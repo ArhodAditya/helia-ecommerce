@@ -4,22 +4,25 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 require_once __DIR__ . '/brand.php';
+require_once __DIR__ . '/catalog_helpers.php';
 
 $pageTitle = $pageTitle ?? 'Helia';
 $currentPage = basename($_SERVER['PHP_SELF']);
 $activePage = $activePage ?? $currentPage;
 $isLoggedIn = isset($_SESSION['user_id']);
-$searchValue = $currentPage === 'search.php' ? trim($_GET['q'] ?? '') : '';
+$searchValue = $currentPage === 'search.php' ? trim(readInputText($_GET, 'q')) : '';
 $wishlistCount = count($_SESSION['wishlist'] ?? []);
 $cartCount = count($_SESSION['cart'] ?? []);
 
 $navItems = [
     'index.php' => ['Home', 'bi-house'],
-    'products.php' => ['Products', 'bi-grid'],
-    'categories.php' => ['Categories', 'bi-tags'],
+    'products.php' => ['Shop', 'bi-grid'],
     'order_tracking.php' => ['Track Order', 'bi-truck'],
     'product_reviews.php' => ['Reviews', 'bi-star'],
+    'complaints.php' => ['Support', 'bi-headset'],
 ];
+$navCategories = isset($pdo) ? getShopCategories($pdo) : [];
+$activeCategoryId = $currentPage === 'products.php' ? readInputText($_GET, 'category') : '';
 
 if ($isLoggedIn) {
     $accountItems = [
@@ -68,8 +71,8 @@ $accountActive = isset($accountItems[$activePage]);
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wdth,wght@75..125,400..800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link href="assets/css/theme.css?v=3" rel="stylesheet">
-    <link href="assets/css/style.css?v=3" rel="stylesheet">
+    <link href="assets/css/theme.css?v=5" rel="stylesheet">
+    <link href="assets/css/style.css?v=5" rel="stylesheet">
 </head>
 <body>
 <nav class="navbar navbar-expand-lg bg-body border-bottom sticky-top py-2 site-navbar">
@@ -83,9 +86,9 @@ $accountActive = isset($accountItems[$activePage]);
         <div class="collapse navbar-collapse" id="mainNav">
             <div class="d-flex flex-column-reverse flex-lg-column w-100">
                 <div class="d-lg-flex align-items-center gap-1 pb-2 pb-lg-0">
-                    <form class="site-search my-2 my-lg-0 me-lg-auto" role="search" method="GET" action="search.php">
+                    <form class="site-search my-2 my-lg-0 me-lg-auto" role="search" method="GET" action="search.php" data-live-search>
                         <div class="input-group input-group-sm">
-                            <input type="search" class="form-control" name="q" placeholder="Search products..." value="<?= e($searchValue) ?>" aria-label="Search products">
+                            <input type="search" class="form-control" name="q" placeholder="Search products..." value="<?= e($searchValue) ?>" aria-label="Search products" autocomplete="off">
                             <button class="btn btn-primary" type="submit" aria-label="Search"><i class="bi bi-search"></i></button>
                         </div>
                     </form>
@@ -132,11 +135,31 @@ $accountActive = isset($accountItems[$activePage]);
                 </div>
                 <ul class="navbar-nav store-links border-bottom border-lg-0 pb-2 pb-lg-0">
                     <?php foreach ($navItems as $file => $item): ?>
+                        <?php $isActiveLink = $activePage === $file && !($file === 'products.php' && $activeCategoryId !== ''); ?>
                         <li class="nav-item">
-                            <a class="nav-link <?= $activePage === $file ? 'active fw-semibold' : '' ?>" href="<?= $file ?>" <?= $activePage === $file ? 'aria-current="page"' : '' ?>>
+                            <a class="nav-link <?= $isActiveLink ? 'active fw-semibold' : '' ?>" href="<?= $file ?>" <?= $isActiveLink ? 'aria-current="page"' : '' ?>>
                                 <i class="bi <?= $item[1] ?> me-1"></i><?= $item[0] ?>
                             </a>
                         </li>
+                        <?php if ($file === 'products.php' && !empty($navCategories)): ?>
+                            <li class="nav-item dropdown">
+                                <a class="nav-link dropdown-toggle <?= $activeCategoryId !== '' ? 'active fw-semibold' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                    <i class="bi bi-tags me-1"></i>Categories
+                                </a>
+                                <ul class="dropdown-menu shadow-sm nav-category-menu">
+                                    <?php foreach ($navCategories as $navCategory): ?>
+                                        <?php $isActiveCategory = $activeCategoryId === (string) $navCategory['id']; ?>
+                                        <li>
+                                            <a class="dropdown-item <?= $isActiveCategory ? 'active' : '' ?>" href="products.php?category=<?= (int) $navCategory['id'] ?>" <?= $isActiveCategory ? 'aria-current="page"' : '' ?>>
+                                                <?= categoryIcon($navCategory['name'], null, 16) ?><?= e($navCategory['name']) ?>
+                                            </a>
+                                        </li>
+                                    <?php endforeach; ?>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li><a class="dropdown-item" href="products.php"><?= categoryIcon('', 'all', 16) ?>All products</a></li>
+                                </ul>
+                            </li>
+                        <?php endif; ?>
                     <?php endforeach; ?>
                 </ul>
             </div>

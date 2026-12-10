@@ -10,9 +10,9 @@ if (!isset($_SESSION['wishlist'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? '';
-    $productId = (int) ($_POST['product_id'] ?? 0);
-    $redirect = getSafeReturnLink($_POST['return_to'] ?? '', 'wishlist.php');
+    $action = readInputText($_POST, 'action');
+    $productId = (int) readInputText($_POST, 'product_id');
+    $redirect = getSafeReturnLink(readInputText($_POST, 'return_to'), 'wishlist.php');
 
     $stmt = $pdo->prepare('SELECT id, name FROM products WHERE id = ?');
     $stmt->execute([$productId]);

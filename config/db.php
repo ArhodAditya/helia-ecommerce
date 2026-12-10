@@ -39,3 +39,10 @@ function e($value)
 {
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 }
+
+function readInputText($source, $key, $default = '')
+{
+    $value = $source[$key] ?? $default;
+
+    return is_string($value) ? $value : $default;
+}

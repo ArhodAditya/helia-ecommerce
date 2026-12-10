@@ -17,12 +17,12 @@ $form = [
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $form['name'] = trim($_POST['name'] ?? '');
-    $form['email'] = strtolower(trim($_POST['email'] ?? ''));
-    $form['phone'] = trim($_POST['phone'] ?? '');
-    $form['address'] = trim($_POST['address'] ?? '');
-    $password = $_POST['password'] ?? '';
-    $confirmPassword = $_POST['confirm_password'] ?? '';
+    $form['name'] = trim(readInputText($_POST, 'name'));
+    $form['email'] = strtolower(trim(readInputText($_POST, 'email')));
+    $form['phone'] = trim(readInputText($_POST, 'phone'));
+    $form['address'] = trim(readInputText($_POST, 'address'));
+    $password = readInputText($_POST, 'password');
+    $confirmPassword = readInputText($_POST, 'confirm_password');
 
     if ($form['name'] === '') {
         $errors[] = 'Full name is required.';

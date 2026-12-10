@@ -22,3 +22,17 @@ themeToggle.addEventListener('click', function () {
 });
 
 updateThemeButton();
+
+document.querySelectorAll('[data-auto-submit]').forEach(function (field) {
+    field.addEventListener('change', function () {
+        if (!field.form) {
+            return;
+        }
+
+        if (typeof field.form.requestSubmit === 'function') {
+            field.form.requestSubmit();
+        } else {
+            field.form.submit();
+        }
+    });
+});

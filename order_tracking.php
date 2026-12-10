@@ -1,8 +1,9 @@
 <?php
 session_start();
 require_once 'config/db.php';
+require_once 'includes/delivery_helpers.php';
 
-$orderId = trim($_GET['id'] ?? '');
+$search = trim(readInputText($_GET, 'id'));
 
 $steps = [
     'Pending' => ['bi-hourglass-split', 'Order placed and waiting for confirmation.'],
@@ -16,29 +17,36 @@ $statusColors = [
     'Confirmed' => 'info',
     'Shipped' => 'primary',
     'Delivered' => 'success',
+    'Cancelled' => 'danger',
 ];
 
 $order = false;
 $error = '';
 $itemCount = 0;
 
-if ($orderId !== '') {
-    $orderId = ltrim($orderId, '#');
+if ($search !== '') {
+    $lookup = strtoupper(ltrim($search, '#'));
 
-    if (!ctype_digit($orderId)) {
-        $error = 'Please enter a valid order number.';
-    } else {
-        $stmt = $pdo->prepare('SELECT * FROM orders WHERE id = ?');
-        $stmt->execute([$orderId]);
+    if (isValidTrackingCode($lookup)) {
+        $stmt = $pdo->prepare('SELECT * FROM orders WHERE tracking_code = ?');
+        $stmt->execute([$lookup]);
         $order = $stmt->fetch();
+        $missingMessage = 'No order found with tracking code ' . $lookup . '.';
+    } elseif (ctype_digit($lookup)) {
+        $stmt = $pdo->prepare('SELECT * FROM orders WHERE id = ?');
+        $stmt->execute([$lookup]);
+        $order = $stmt->fetch();
+        $missingMessage = 'No order found with ID #' . $lookup . '.';
+    } else {
+        $missingMessage = 'Please enter a valid order number or tracking code.';
+    }
 
-        if ($order) {
-            $stmt = $pdo->prepare('SELECT COALESCE(SUM(quantity), 0) FROM order_items WHERE order_id = ?');
-            $stmt->execute([$order['id']]);
-            $itemCount = $stmt->fetchColumn();
-        } else {
-            $error = 'No order found with ID #' . $orderId . '.';
-        }
+    if ($order) {
+        $stmt = $pdo->prepare('SELECT COALESCE(SUM(quantity), 0) FROM order_items WHERE order_id = ?');
+        $stmt->execute([$order['id']]);
+        $itemCount = $stmt->fetchColumn();
+    } else {
+        $error = $missingMessage;
     }
 }
 
@@ -50,6 +58,7 @@ if ($currentStep === false) {
 }
 
 $progress = $currentStep / (count($stepNames) - 1) * 100;
+$isCancelled = $order && $order['status'] === 'Cancelled';
 
 $pageTitle = 'Track Order';
 require_once 'includes/header.php';
@@ -59,17 +68,17 @@ require_once 'includes/header.php';
     <div class="col-lg-10 col-xl-9">
         <div class="text-center mb-4">
             <h1 class="h4 fw-bold mb-1">Track Your Order</h1>
-            <p class="text-body-secondary mb-0">Enter your order ID to see where your order is right now.</p>
+            <p class="text-body-secondary mb-0">Enter your order number or tracking code to see where your order is right now.</p>
         </div>
 
         <div class="card border-0 shadow-sm mb-4">
             <div class="card-body">
                 <form method="get" action="order_tracking.php" class="row g-2">
                     <div class="col-sm-8 col-md-9">
-                        <label for="id" class="visually-hidden">Order ID</label>
+                        <label for="id" class="visually-hidden">Order number or tracking code</label>
                         <div class="input-group">
-                            <span class="input-group-text">#</span>
-                            <input type="text" class="form-control" id="id" name="id" inputmode="numeric" placeholder="Enter your order ID, e.g. 1" value="<?= e($orderId) ?>" required>
+                            <span class="input-group-text"><i class="bi bi-upc-scan" aria-hidden="true"></i></span>
+                            <input type="text" class="form-control" id="id" name="id" placeholder="Order number or tracking code, e.g. 1 or HL-TRK-12345" value="<?= e($search) ?>" maxlength="30" required>
                         </div>
                     </div>
                     <div class="col-sm-4 col-md-3">
@@ -91,11 +100,25 @@ require_once 'includes/header.php';
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
                         <div>
                             <h2 class="h5 fw-bold mb-1">Order #<?= $order['id'] ?></h2>
-                            <p class="text-body-secondary mb-0"><?= e($steps[$order['status']][1] ?? '') ?></p>
+                            <p class="text-body-secondary mb-1"><?= e($isCancelled ? 'This order has been cancelled and will not be delivered.' : ($steps[$order['status']][1] ?? '')) ?></p>
+                            <?php if (!empty($order['tracking_code'])): ?>
+                                <div class="small"><i class="bi bi-upc-scan text-primary" aria-hidden="true"></i> Tracking code <span class="font-monospace fw-semibold"><?= e($order['tracking_code']) ?></span></div>
+                            <?php elseif (!$isCancelled): ?>
+                                <div class="small text-body-secondary"><i class="bi bi-upc-scan" aria-hidden="true"></i> Your tracking code appears here when the order ships.</div>
+                            <?php endif; ?>
                         </div>
                         <span class="badge fs-6 text-bg-<?= $statusColors[$order['status']] ?? 'secondary' ?>"><?= e($order['status']) ?></span>
                     </div>
 
+                    <?php if ($isCancelled): ?>
+                    <div class="alert alert-danger d-flex align-items-start gap-3 mb-0">
+                        <i class="bi bi-x-octagon fs-4"></i>
+                        <div>
+                            <div class="fw-semibold">Order cancelled</div>
+                            <div class="small">If you paid online, the refund is sent back to your bKash or Nagad account within 5 to 7 working days. Questions? <a href="complaints.php?order=<?= (int) $order['id'] ?>#complaint-form" class="alert-link">Contact our support team</a>.</div>
+                        </div>
+                    </div>
+                    <?php else: ?>
                     <div class="tracker mb-2">
                         <div class="progress tracker-line" role="progressbar" aria-label="Order progress" aria-valuenow="<?= round($progress) ?>" aria-valuemin="0" aria-valuemax="100">
                             <div class="progress-bar bg-success" style="width: <?= $progress ?>%"></div>
@@ -127,6 +150,7 @@ require_once 'includes/header.php';
                             <?php endforeach; ?>
                         </div>
                     </div>
+                    <?php endif; ?>
                 </div>
             </div>
 
@@ -162,7 +186,7 @@ require_once 'includes/header.php';
                     <?php endif; ?>
                 </div>
             </div>
-        <?php elseif ($orderId === ''): ?>
+        <?php elseif ($search === ''): ?>
             <div class="card border-0 shadow-sm">
                 <div class="card-body text-center py-5">
                     <i class="bi bi-box-seam display-5 text-body-secondary"></i>

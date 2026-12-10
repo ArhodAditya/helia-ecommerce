@@ -5,7 +5,7 @@ require_once '../includes/product_helpers.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
     $stmt = $pdo->prepare('DELETE FROM reviews WHERE id = ?');
-    $stmt->execute([$_POST['delete_id']]);
+    $stmt->execute([(int) readInputText($_POST, 'delete_id')]);
 
     if ($stmt->rowCount() > 0) {
         $_SESSION['message'] = 'Review deleted successfully.';
@@ -19,8 +19,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
     exit;
 }
 
-$search = trim($_GET['search'] ?? '');
-$ratingFilter = $_GET['rating'] ?? '';
+$search = trim(readInputText($_GET, 'search'));
+$ratingFilter = readInputText($_GET, 'rating');
 
 $sql = 'SELECT reviews.*, products.name AS product_name, products.image AS product_image
         FROM reviews
@@ -131,7 +131,14 @@ require_once 'includes/header.php';
                                     <span class="fw-semibold"><?= e($review['product_name']) ?></span>
                                 </div>
                             </td>
-                            <td class="text-nowrap"><?= e($review['user_name']) ?></td>
+                            <td class="text-nowrap">
+                                <div><?= e($review['user_name']) ?></div>
+                                <?php if (!empty($review['user_id'])): ?>
+                                    <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle"><i class="bi bi-patch-check-fill"></i> Verified Buyer</span>
+                                <?php else: ?>
+                                    <span class="badge bg-secondary-subtle text-secondary-emphasis border">Legacy Review</span>
+                                <?php endif; ?>
+                            </td>
                             <td class="text-nowrap text-warning">
                                 <?php for ($i = 1; $i <= 5; $i++): ?>
                                     <i class="bi <?= $i <= $review['rating'] ? 'bi-star-fill' : 'bi-star' ?>"></i>

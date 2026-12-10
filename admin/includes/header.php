@@ -10,10 +10,14 @@ $menuItems = [
     'product_form.php' => ['Add Product', 'bi-plus-square'],
     'categories.php' => ['Categories', 'bi-tags'],
     'orders.php' => ['Orders', 'bi-receipt'],
+    'customers.php' => ['Customers', 'bi-people'],
     'coupons.php' => ['Coupons', 'bi-ticket-perforated'],
     'reviews.php' => ['Reviews', 'bi-star-half'],
+    'complaints.php' => ['Complaints', 'bi-headset'],
     'reports.php' => ['Reports', 'bi-file-earmark-bar-graph'],
 ];
+
+$openComplaints = isset($pdo) ? (int) $pdo->query("SELECT COUNT(*) FROM complaints WHERE status = 'Open'")->fetchColumn() : 0;
 ?>
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="light">
@@ -29,8 +33,8 @@ $menuItems = [
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wdth,wght@75..125,400..800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link href="../assets/css/theme.css?v=3" rel="stylesheet">
-    <link href="assets/style.css?v=3" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=5" rel="stylesheet">
+    <link href="assets/style.css?v=5" rel="stylesheet">
 </head>
 <body>
 <div class="d-flex">
@@ -49,6 +53,9 @@ $menuItems = [
                     <li class="nav-item">
                         <a href="<?= $file ?>" class="nav-link <?= $activePage === $file ? 'active' : 'text-body' ?>">
                             <i class="bi <?= $item[1] ?> me-2"></i><?= $item[0] ?>
+                            <?php if ($file === 'complaints.php' && $openComplaints > 0): ?>
+                                <span class="badge rounded-pill text-bg-warning float-end" title="Open complaints"><?= $openComplaints ?></span>
+                            <?php endif; ?>
                         </a>
                     </li>
                 <?php endforeach; ?>

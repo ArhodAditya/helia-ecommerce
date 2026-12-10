@@ -3,124 +3,217 @@ session_start();
 require_once 'config/db.php';
 require_once 'includes/product_helpers.php';
 require_once 'includes/ui_helpers.php';
+require_once 'includes/catalog_helpers.php';
 
-$search = trim($_GET['search'] ?? '');
-$categoryFilter = $_GET['category'] ?? '';
-$minPrice = trim($_GET['min_price'] ?? '');
-$maxPrice = trim($_GET['max_price'] ?? '');
+$categories = getShopCategories($pdo);
+$filters = readCatalogFilters($_GET, $categories);
+$products = getCatalogProducts($pdo, $filters);
+$categoryCounts = getCatalogCategoryCounts($pdo, $filters);
+$activeChips = getActiveCatalogChips($filters, $categories);
+$sortOptions = getCatalogSortOptions();
+$priceRanges = getCatalogPriceRanges();
+$resultCount = count($products);
+$heading = getCatalogHeading($filters, $categories);
+$selectedCategoryName = getCategoryName($categories, $filters['category']);
+$clearAllLink = buildCatalogLink($filters, [
+    'search' => '',
+    'category' => '',
+    'min_price' => '',
+    'max_price' => '',
+    'in_stock' => false,
+    'exclusive' => false,
+    'bestseller' => false,
+]);
 
-if ($categoryFilter !== '' && !ctype_digit((string) $categoryFilter)) {
-    $categoryFilter = '';
+if ($selectedCategoryName !== '') {
+    $subheading = 'Everything in ' . $selectedCategoryName . '. Narrow it down by price and availability, then sort the way you like.';
+} elseif ($heading === 'Exclusive Collection') {
+    $subheading = 'Limited pieces and premium picks available only at Helia.';
+} elseif ($heading === 'Bestsellers') {
+    $subheading = 'The products shoppers across Bangladesh order the most.';
+} else {
+    $subheading = 'Filter by category, price and availability, then sort to find exactly what you want.';
 }
 
-if ($minPrice !== '' && (!is_numeric($minPrice) || $minPrice < 0)) {
-    $minPrice = '';
-}
-
-if ($maxPrice !== '' && (!is_numeric($maxPrice) || $maxPrice < 0)) {
-    $maxPrice = '';
-}
-
-if ($minPrice !== '' && $maxPrice !== '' && $minPrice > $maxPrice) {
-    $temp = $minPrice;
-    $minPrice = $maxPrice;
-    $maxPrice = $temp;
-}
-
-$sql = 'SELECT products.*, categories.name AS category_name
-        FROM products
-        LEFT JOIN categories ON categories.id = products.category_id
-        WHERE 1 = 1';
-$params = [];
-
-if ($search !== '') {
-    $sql .= ' AND products.name LIKE ?';
-    $params[] = '%' . $search . '%';
-}
-
-if ($categoryFilter !== '') {
-    $sql .= ' AND products.category_id = ?';
-    $params[] = $categoryFilter;
-}
-
-if ($minPrice !== '') {
-    $sql .= ' AND products.price >= ?';
-    $params[] = $minPrice;
-}
-
-if ($maxPrice !== '') {
-    $sql .= ' AND products.price <= ?';
-    $params[] = $maxPrice;
-}
-
-$sql .= ' ORDER BY products.id DESC';
-
-$stmt = $pdo->prepare($sql);
-$stmt->execute($params);
-$products = $stmt->fetchAll();
-
-$categories = $pdo->query('SELECT id, name FROM categories ORDER BY name')->fetchAll();
-
-$isFiltered = $search !== '' || $categoryFilter !== '' || $minPrice !== '' || $maxPrice !== '';
-
-$pageTitle = 'Products';
+$pageTitle = $heading;
 require_once 'includes/header.php';
 ?>
 
-<div class="page-head">
-    <h1 class="fw-bold">All Products</h1>
-    <p>Use the filters to find exactly what you want.</p>
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb small mb-2">
+        <li class="breadcrumb-item"><a href="index.php">Home</a></li>
+        <?php if ($selectedCategoryName !== ''): ?>
+            <li class="breadcrumb-item"><a href="products.php">Shop</a></li>
+            <li class="breadcrumb-item active" aria-current="page"><?= e($selectedCategoryName) ?></li>
+        <?php else: ?>
+            <li class="breadcrumb-item active" aria-current="page">Shop</li>
+        <?php endif; ?>
+    </ol>
+</nav>
+
+<div class="shop-head">
+    <?php if ($selectedCategoryName !== ''): ?>
+        <?= categoryIcon($selectedCategoryName) ?>
+    <?php elseif ($heading === 'Exclusive Collection'): ?>
+        <span class="category-icon shop-head-icon shop-head-exclusive"><i class="bi bi-gem" aria-hidden="true"></i></span>
+    <?php elseif ($heading === 'Bestsellers'): ?>
+        <span class="category-icon shop-head-icon shop-head-bestseller"><i class="bi bi-award" aria-hidden="true"></i></span>
+    <?php else: ?>
+        <?= categoryIcon('', 'all') ?>
+    <?php endif; ?>
+    <div>
+        <h1 class="shop-title"><?= e($heading) ?></h1>
+        <p class="shop-sub"><?= e($subheading) ?></p>
+    </div>
 </div>
 
-<div class="card border-0 shadow-sm mb-4 filter-card">
-    <div class="card-body">
-        <form method="get" action="products.php" class="row g-2 align-items-end needs-loading">
-            <div class="col-md-6 col-xl-3">
-                <label for="search" class="form-label small text-body-secondary">Product Name</label>
-                <input type="text" class="form-control" id="search" name="search" placeholder="e.g. Earbuds" value="<?= e($search) ?>">
+<div class="row g-4">
+    <div class="col-lg-3">
+        <aside class="offcanvas-lg offcanvas-start shop-sidebar" tabindex="-1" id="shopFilters" aria-labelledby="shopFiltersLabel">
+            <div class="offcanvas-header border-bottom">
+                <h2 class="offcanvas-title h5 mb-0" id="shopFiltersLabel"><i class="bi bi-sliders me-1" aria-hidden="true"></i> Filters</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#shopFilters" aria-label="Close filters"></button>
             </div>
-            <div class="col-md-6 col-xl-3">
-                <label for="category" class="form-label small text-body-secondary">Category</label>
-                <select class="form-select" id="category" name="category">
-                    <option value="">All categories</option>
-                    <?php foreach ($categories as $category): ?>
-                        <option value="<?= $category['id'] ?>" <?= $categoryFilter == $category['id'] ? 'selected' : '' ?>><?= e($category['name']) ?></option>
+            <div class="offcanvas-body">
+                <form method="get" action="products.php" id="catalogFilters" class="shop-filter-form w-100 needs-loading" data-clean-query>
+                    <div class="filter-group">
+                        <label for="filterSearch" class="filter-title">Search</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+                            <input type="search" class="form-control" id="filterSearch" name="search" value="<?= e($filters['search']) ?>" placeholder="Name or serial no." maxlength="100">
+                        </div>
+                    </div>
+
+                    <fieldset class="filter-group">
+                        <legend class="filter-title">Category</legend>
+                        <div class="filter-options">
+                            <label class="filter-option <?= $filters['category'] === '' ? 'is-active' : '' ?>">
+                                <input type="radio" name="category" value="" data-auto-submit <?= $filters['category'] === '' ? 'checked' : '' ?>>
+                                <span class="filter-option-name"><?= categoryIcon('', 'all', 16) ?>All categories</span>
+                                <span class="filter-count"><?= (int) $categoryCounts['all'] ?></span>
+                            </label>
+                            <?php foreach ($categories as $category): ?>
+                                <?php
+                                $categoryId = (string) $category['id'];
+                                $categoryTotal = $categoryCounts[$categoryId] ?? 0;
+                                $isSelected = $filters['category'] === $categoryId;
+                                ?>
+                                <label class="filter-option <?= $isSelected ? 'is-active' : '' ?> <?= $categoryTotal === 0 ? 'is-empty' : '' ?>">
+                                    <input type="radio" name="category" value="<?= (int) $category['id'] ?>" data-auto-submit <?= $isSelected ? 'checked' : '' ?>>
+                                    <span class="filter-option-name"><?= categoryIcon($category['name'], null, 16) ?><?= e($category['name']) ?></span>
+                                    <span class="filter-count"><?= (int) $categoryTotal ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="filter-group">
+                        <legend class="filter-title">Price range (BDT)</legend>
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label for="minPrice" class="visually-hidden">Minimum price in BDT</label>
+                                <input type="number" class="form-control form-control-sm" id="minPrice" name="min_price" min="0" step="any" inputmode="decimal" placeholder="Min" value="<?= e($filters['min_price']) ?>">
+                            </div>
+                            <div class="col-6">
+                                <label for="maxPrice" class="visually-hidden">Maximum price in BDT</label>
+                                <input type="number" class="form-control form-control-sm" id="maxPrice" name="max_price" min="0" step="any" inputmode="decimal" placeholder="Max" value="<?= e($filters['max_price']) ?>">
+                            </div>
+                        </div>
+                        <div class="price-chips">
+                            <?php foreach ($priceRanges as $range): ?>
+                                <?php $isActiveRange = $filters['min_price'] === $range['min'] && $filters['max_price'] === $range['max']; ?>
+                                <a href="<?= e(buildCatalogLink($filters, ['min_price' => $range['min'], 'max_price' => $range['max']])) ?>" class="price-chip <?= $isActiveRange ? 'is-active' : '' ?>" <?= $isActiveRange ? 'aria-current="true"' : '' ?>><?= e($range['label']) ?></a>
+                            <?php endforeach; ?>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="filter-group">
+                        <legend class="filter-title">Availability &amp; picks</legend>
+                        <div class="form-check form-switch filter-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="inStockOnly" name="in_stock" value="1" data-auto-submit <?= $filters['in_stock'] ? 'checked' : '' ?>>
+                            <label class="form-check-label" for="inStockOnly"><i class="bi bi-box-seam text-primary" aria-hidden="true"></i> In stock only</label>
+                        </div>
+                        <div class="form-check form-switch filter-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="exclusiveOnly" name="exclusive" value="1" data-auto-submit <?= $filters['exclusive'] ? 'checked' : '' ?>>
+                            <label class="form-check-label" for="exclusiveOnly"><i class="bi bi-gem text-warning" aria-hidden="true"></i> Exclusive only</label>
+                        </div>
+                        <div class="form-check form-switch filter-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="bestsellersOnly" name="bestseller" value="1" data-auto-submit <?= $filters['bestseller'] ? 'checked' : '' ?>>
+                            <label class="form-check-label" for="bestsellersOnly"><i class="bi bi-award text-success" aria-hidden="true"></i> Bestsellers</label>
+                        </div>
+                    </fieldset>
+
+                    <div class="d-grid gap-2">
+                        <button type="submit" class="btn btn-primary"><i class="bi bi-funnel"></i> Apply filters</button>
+                        <?php if (!empty($activeChips)): ?>
+                            <a href="<?= e($clearAllLink) ?>" class="btn btn-outline-secondary">Clear all filters</a>
+                        <?php endif; ?>
+                    </div>
+                </form>
+            </div>
+        </aside>
+    </div>
+
+    <div class="col-lg-9">
+        <nav class="category-pills d-lg-none" aria-label="Shop by category">
+            <a href="<?= e(buildCatalogLink($filters, ['category' => ''])) ?>" class="category-pill <?= $filters['category'] === '' ? 'is-active' : '' ?>" <?= $filters['category'] === '' ? 'aria-current="page"' : '' ?>>
+                All <span class="filter-count"><?= (int) $categoryCounts['all'] ?></span>
+            </a>
+            <?php foreach ($categories as $category): ?>
+                <?php $isSelected = $filters['category'] === (string) $category['id']; ?>
+                <a href="<?= e(buildCatalogLink($filters, ['category' => (string) $category['id']])) ?>" class="category-pill <?= $isSelected ? 'is-active' : '' ?>" <?= $isSelected ? 'aria-current="page"' : '' ?>>
+                    <?= e($category['name']) ?> <span class="filter-count"><?= (int) ($categoryCounts[(string) $category['id']] ?? 0) ?></span>
+                </a>
+            <?php endforeach; ?>
+        </nav>
+
+        <div class="shop-toolbar">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <button class="btn btn-outline-primary btn-sm d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#shopFilters" aria-controls="shopFilters">
+                    <i class="bi bi-sliders"></i> Filters
+                    <?php if (!empty($activeChips)): ?>
+                        <span class="badge rounded-pill text-bg-primary ms-1"><?= count($activeChips) ?></span>
+                    <?php endif; ?>
+                </button>
+                <p class="shop-count mb-0" role="status">
+                    <strong><?= $resultCount ?></strong> <?= $resultCount === 1 ? 'product' : 'products' ?><?php if (!empty($activeChips)): ?> <?= $resultCount === 1 ? 'matches' : 'match' ?> your filters<?php else: ?> available<?php endif; ?>
+                </p>
+            </div>
+            <div class="shop-sort">
+                <label for="sortSelect" class="small text-body-secondary text-nowrap mb-0">Sort by</label>
+                <select id="sortSelect" name="sort" form="catalogFilters" class="form-select form-select-sm" data-auto-submit>
+                    <?php foreach ($sortOptions as $sortKey => $sortLabel): ?>
+                        <option value="<?= $sortKey === 'featured' ? '' : e($sortKey) ?>" <?= $filters['sort'] === $sortKey ? 'selected' : '' ?>><?= e($sortLabel) ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-6 col-md-4 col-xl-2">
-                <label for="min_price" class="form-label small text-body-secondary">Min Price (BDT)</label>
-                <input type="number" class="form-control" id="min_price" name="min_price" min="0" step="0.01" placeholder="0" value="<?= e($minPrice) ?>">
+        </div>
+
+        <?php if (!empty($activeChips)): ?>
+            <div class="active-filters" aria-label="Active filters">
+                <?php foreach ($activeChips as $chip): ?>
+                    <a href="<?= e($chip['link']) ?>" class="filter-chip" title="Remove this filter" aria-label="Remove filter: <?= e($chip['label']) ?>">
+                        <i class="bi <?= e($chip['icon']) ?>" aria-hidden="true"></i><?= e($chip['label']) ?><i class="bi bi-x-lg filter-chip-x" aria-hidden="true"></i>
+                    </a>
+                <?php endforeach; ?>
+                <a href="<?= e($clearAllLink) ?>" class="filter-clear">Clear all</a>
             </div>
-            <div class="col-6 col-md-4 col-xl-2">
-                <label for="max_price" class="form-label small text-body-secondary">Max Price (BDT)</label>
-                <input type="number" class="form-control" id="max_price" name="max_price" min="0" step="0.01" placeholder="Any" value="<?= e($maxPrice) ?>">
+        <?php endif; ?>
+
+        <?php if (empty($products)): ?>
+            <?php if (!empty($activeChips)): ?>
+                <?= renderEmptyState('No products match your filters', 'Try removing a filter, choosing another category or widening the price range.', 'Clear all filters', $clearAllLink, 'bi-funnel') ?>
+            <?php else: ?>
+                <?= renderEmptyState('No products yet', 'New products will appear here as soon as they are added.', '', '', 'bi-box-seam') ?>
+            <?php endif; ?>
+        <?php else: ?>
+            <div class="row row-cols-2 row-cols-md-3 row-cols-xxl-4 product-grid">
+                <?php foreach ($products as $product): ?>
+                    <?php include 'includes/product_card.php'; ?>
+                <?php endforeach; ?>
             </div>
-            <div class="col-md-4 col-xl-2 d-flex gap-2">
-                <button type="submit" class="btn btn-primary flex-grow-1 text-nowrap"><i class="bi bi-funnel"></i> Filter</button>
-                <a href="products.php" class="btn btn-outline-secondary text-nowrap">Reset</a>
-            </div>
-            <div class="col-12 pt-1">
-                <span class="small text-body-secondary">
-                    <?= count($products) ?> product(s) found<?= $isFiltered ? ' with your filters' : '' ?>
-                </span>
-            </div>
-        </form>
+        <?php endif; ?>
     </div>
 </div>
-
-<?php if (empty($products)): ?>
-    <?php if ($isFiltered): ?>
-        <?= renderEmptyState('No products match your filters', 'Try a different name, category or price range.', 'Reset Filters', 'products.php', 'bi-funnel') ?>
-    <?php else: ?>
-        <?= renderEmptyState('No products yet', 'New products will appear here as soon as they are added.', '', '', 'bi-box-seam') ?>
-    <?php endif; ?>
-<?php else: ?>
-    <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 product-grid">
-        <?php foreach ($products as $product): ?>
-            <?php include 'includes/product_card.php'; ?>
-        <?php endforeach; ?>
-    </div>
-<?php endif; ?>
 
 <?php require_once 'includes/footer.php'; ?>

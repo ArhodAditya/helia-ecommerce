@@ -18,7 +18,8 @@ if (empty($items) || empty($checkout) || !empty($cart['notices'])) {
     exit;
 }
 
-$totals = calculateTotals($items, $coupon);
+$totals = calculateTotals($items, $coupon, getSelectedDeliveryZone());
+$deliveryZone = getDeliveryZones()[$totals['delivery_zone']];
 $isOnline = $checkout['payment_method'] === 'Demo Online Payment';
 $providers = ['bKash', 'Nagad', 'Visa Demo'];
 $errors = [];
@@ -28,9 +29,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $paymentLabel = 'Cash on Delivery';
 
     if ($isOnline) {
-        $selectedProvider = $_POST['provider'] ?? '';
-        $accountNumber = preg_replace('/[\s-]/', '', $_POST['account_number'] ?? '');
-        $pin = trim($_POST['pin'] ?? '');
+        $selectedProvider = readInputText($_POST, 'provider');
+        $accountNumber = preg_replace('/[\s-]/', '', readInputText($_POST, 'account_number'));
+        $pin = trim(readInputText($_POST, 'pin'));
 
         if (!in_array($selectedProvider, $providers, true)) {
             $errors[] = 'Please choose bKash, Nagad or Visa Demo.';
@@ -71,11 +72,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $discountPercent = $coupon ? (int) $coupon['discount_percent'] : 0;
-            $grandTotal = $subtotal - round($subtotal * $discountPercent / 100, 2);
+            $shippingFee = calculateShippingFee($subtotal, $totals['delivery_zone']);
+            $grandTotal = $subtotal - round($subtotal * $discountPercent / 100, 2) + $shippingFee;
 
             $stmt = $pdo->prepare('
-                INSERT INTO orders (user_id, customer_name, phone, shipping_address, total_amount, coupon_code, payment_method, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO orders (user_id, customer_name, phone, shipping_address, total_amount, coupon_code, payment_method, delivery_zone, shipping_fee, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ');
             $stmt->execute([
                 $_SESSION['user_id'] ?? null,
@@ -85,6 +87,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $grandTotal,
                 $coupon ? $coupon['code'] : null,
                 $paymentLabel,
+                $totals['delivery_zone'],
+                $shippingFee,
                 'Pending',
             ]);
 
@@ -156,7 +160,7 @@ require_once 'includes/header.php';
                         <?php if (!$isOnline): ?>
                             <h2 class="h6 fw-semibold"><i class="bi bi-cash-coin text-success"></i> Cash on Delivery</h2>
                             <ul class="small text-body-secondary">
-                                <li>Pay the delivery person in cash when your parcel arrives.</li>
+                                <li>Pay the delivery person in cash when your parcel arrives. Cash on Delivery works in all 64 districts.</li>
                                 <li>Please keep the exact amount ready if you can.</li>
                                 <li>We may call <?= e($checkout['phone']) ?> to confirm your order before shipping.</li>
                                 <li>You can check your parcel any time on the Track Order page.</li>
@@ -210,6 +214,7 @@ require_once 'includes/header.php';
                         <div class="fw-semibold"><?= e($checkout['customer_name']) ?></div>
                         <div class="small text-body-secondary"><?= e($checkout['phone']) ?></div>
                         <div class="small text-body-secondary"><?= nl2br(e($checkout['shipping_address'])) ?></div>
+                        <div class="small mt-2"><i class="bi <?= e($deliveryZone['icon']) ?> text-primary" aria-hidden="true"></i> <?= e($deliveryZone['label']) ?> &middot; <?= e($deliveryZone['days']) ?></div>
                     </div>
                 </div>
 
@@ -229,6 +234,10 @@ require_once 'includes/header.php';
                         <div class="d-flex justify-content-between small">
                             <span class="text-body-secondary">Discount<?= $coupon ? ' (' . e($coupon['code']) . ', ' . $totals['discount_percent'] . '%)' : '' ?></span>
                             <span class="text-success">- BDT <?= number_format($totals['discount'], 2) ?></span>
+                        </div>
+                        <div class="d-flex justify-content-between gap-2 small">
+                            <span class="text-body-secondary">Delivery (<?= e($deliveryZone['short']) ?>)</span>
+                            <span class="text-nowrap"><?= renderShippingAmount($totals['shipping_fee'], $totals['standard_fee']) ?></span>
                         </div>
                         <div class="d-flex justify-content-between fw-bold mt-2">
                             <span>Grand Total</span>

@@ -4,6 +4,8 @@ require_once 'config/db.php';
 require_once 'includes/product_helpers.php';
 require_once 'includes/ui_helpers.php';
 require_once 'includes/brand.php';
+require_once 'includes/showcase_helpers.php';
+require_once 'includes/delivery_helpers.php';
 
 $categories = $pdo->query('
     SELECT categories.id, categories.name, COUNT(products.id) AS product_count
@@ -22,6 +24,10 @@ $trendingProducts = $pdo->query('
     LIMIT 8
 ')->fetchAll();
 
+$bestsellers = getBestsellerProducts($pdo, 4);
+$exclusiveProducts = getExclusiveProducts($pdo, 4);
+$exclusiveCount = countExclusiveProducts($pdo);
+
 $totalProducts = $pdo->query('SELECT COUNT(*) FROM products')->fetchColumn();
 $totalReviews = $pdo->query('SELECT COUNT(*) FROM reviews')->fetchColumn();
 
@@ -34,7 +40,7 @@ require_once 'includes/header.php';
         <div class="col-lg-7">
             <span class="hero-eyebrow"><?= heliaMark('', 22) ?>Helia &middot; Smart Online Shopping Hub</span>
             <h1 class="hero-title">From cricket bats to Jamdani, <span>all in one cart.</span></h1>
-            <p class="hero-lead">Gadgets, sportswear, fashion, home essentials, books and personal care for shoppers across Bangladesh. Check live stock, pay your way and track every parcel to your door.</p>
+            <p class="hero-lead">Gadgets, sportswear, fashion, home essentials, books and personal care delivered to all 64 districts of Bangladesh. Check live stock, pay your way and track every parcel to your door.</p>
 
             <form method="GET" action="search.php" class="hero-search" role="search">
                 <div class="input-group">
@@ -93,10 +99,10 @@ require_once 'includes/header.php';
                         </div>
                     </div>
                     <div class="d-flex align-items-center gap-3">
-                        <span class="hero-perk-icon"><i class="bi bi-geo-alt"></i></span>
+                        <span class="hero-perk-icon"><i class="bi bi-truck"></i></span>
                         <div>
-                            <div class="hero-perk-title">Track every order</div>
-                            <div class="hero-perk-text">From Pending to Delivered, step by step</div>
+                            <div class="hero-perk-title">Nationwide delivery</div>
+                            <div class="hero-perk-text">All 64 districts, free over BDT <?= e(number_format(getFreeDeliveryThreshold())) ?></div>
                         </div>
                     </div>
                 </div>
@@ -111,7 +117,7 @@ require_once 'includes/header.php';
             <h2 class="section-title">Shop by Category</h2>
             <p class="section-sub">Pick a department to see everything in it.</p>
         </div>
-        <a href="categories.php" class="section-link">All categories <i class="bi bi-arrow-right"></i></a>
+        <a href="products.php" class="section-link">Browse the shop <i class="bi bi-arrow-right"></i></a>
     </div>
 
     <?php if (empty($categories)): ?>
@@ -120,7 +126,7 @@ require_once 'includes/header.php';
         <div class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3">
             <?php foreach ($categories as $category): ?>
                 <div class="col">
-                    <a href="categories.php?id=<?= $category['id'] ?>" class="card category-card category-tile h-100 text-decoration-none">
+                    <a href="products.php?category=<?= (int) $category['id'] ?>" class="card category-card category-tile h-100 text-decoration-none">
                         <div class="card-body">
                             <?= categoryIcon($category['name'], null, 28) ?>
                             <i class="bi bi-arrow-up-right category-go" aria-hidden="true"></i>
@@ -135,6 +141,47 @@ require_once 'includes/header.php';
         </div>
     <?php endif; ?>
 </section>
+
+<section class="mb-5" id="bestsellers">
+    <div class="section-head">
+        <div>
+            <h2 class="section-title"><i class="bi bi-award text-success me-1"></i> Bestsellers</h2>
+            <p class="section-sub">The items shoppers across Bangladesh order the most.</p>
+        </div>
+        <a href="products.php?bestseller=1" class="section-link">View bestsellers <i class="bi bi-arrow-right"></i></a>
+    </div>
+
+    <?php if (empty($bestsellers)): ?>
+        <?= renderEmptyState('No bestsellers yet', 'Once orders start coming in, our most popular items will show up here.', 'Shop All Products', 'products.php', 'bi-award') ?>
+    <?php else: ?>
+        <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 product-grid">
+            <?php foreach ($bestsellers as $product): ?>
+                <?php include 'includes/product_card.php'; ?>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
+</section>
+
+<?php if (!empty($exclusiveProducts)): ?>
+<section class="exclusive-showcase mb-5" id="exclusive">
+    <div class="exclusive-head">
+        <div>
+            <span class="exclusive-eyebrow"><i class="bi bi-gem"></i> Only at Helia</span>
+            <h2 class="exclusive-title">Exclusive Collection</h2>
+            <p class="exclusive-lead mb-0">Handpicked limited pieces from Bangladeshi makers and premium imports, available only at Helia.</p>
+        </div>
+        <a href="products.php?exclusive=1" class="btn btn-sun flex-shrink-0">
+            View all <?= (int) $exclusiveCount ?> exclusives <i class="bi bi-arrow-right"></i>
+        </a>
+    </div>
+
+    <div class="row row-cols-2 row-cols-md-3 row-cols-lg-4 product-grid">
+        <?php foreach ($exclusiveProducts as $product): ?>
+            <?php include 'includes/product_card.php'; ?>
+        <?php endforeach; ?>
+    </div>
+</section>
+<?php endif; ?>
 
 <section>
     <div class="section-head">

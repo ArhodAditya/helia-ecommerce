@@ -8,7 +8,7 @@ $formName = '';
 
 if (isset($_GET['edit'])) {
     $stmt = $pdo->prepare('SELECT * FROM categories WHERE id = ?');
-    $stmt->execute([$_GET['edit']]);
+    $stmt->execute([(int) readInputText($_GET, 'edit')]);
     $category = $stmt->fetch();
 
     if ($category) {
@@ -20,16 +20,16 @@ if (isset($_GET['edit'])) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['delete_id'])) {
         $stmt = $pdo->prepare('DELETE FROM categories WHERE id = ?');
-        $stmt->execute([$_POST['delete_id']]);
+        $stmt->execute([(int) readInputText($_POST, 'delete_id')]);
 
-        $_SESSION['message'] = 'Category deleted successfully.';
-        $_SESSION['message_type'] = 'success';
+        $_SESSION['message'] = $stmt->rowCount() > 0 ? 'Category deleted successfully.' : 'That category no longer exists.';
+        $_SESSION['message_type'] = $stmt->rowCount() > 0 ? 'success' : 'warning';
         header('Location: categories.php');
         exit;
     }
 
-    $editId = $_POST['id'] ?? '';
-    $formName = trim($_POST['name'] ?? '');
+    $editId = readInputText($_POST, 'id');
+    $formName = trim(readInputText($_POST, 'name'));
 
     if ($formName === '') {
         $error = 'Category name is required.';

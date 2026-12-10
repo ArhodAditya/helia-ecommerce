@@ -2,22 +2,24 @@
 require_once 'includes/user_auth.php';
 require_once 'config/db.php';
 require_once 'includes/product_helpers.php';
+require_once 'includes/delivery_helpers.php';
 
 $userId = $_SESSION['user_id'];
-$orderId = $_GET['id'] ?? '';
+$orderId = readInputText($_GET, 'id');
 
 $statusColors = [
     'Pending' => 'warning',
     'Confirmed' => 'info',
     'Shipped' => 'primary',
     'Delivered' => 'success',
+    'Cancelled' => 'danger',
 ];
 
 $order = false;
 $items = [];
 $itemsTotal = 0;
 
-if (ctype_digit((string) $orderId)) {
+if (ctype_digit($orderId)) {
     $stmt = $pdo->prepare('SELECT * FROM orders WHERE id = ? AND user_id = ?');
     $stmt->execute([$orderId, $userId]);
     $order = $stmt->fetch();
@@ -25,7 +27,8 @@ if (ctype_digit((string) $orderId)) {
 
 if ($order) {
     $stmt = $pdo->prepare('
-        SELECT order_items.quantity, order_items.price, order_items.color, products.name, products.image
+        SELECT order_items.product_id, order_items.quantity, order_items.price, order_items.color,
+               products.name, products.image, products.serial_number
         FROM order_items
         LEFT JOIN products ON products.id = order_items.product_id
         WHERE order_items.order_id = ?
@@ -39,7 +42,9 @@ if ($order) {
     }
 }
 
-$discount = $order ? $itemsTotal - $order['total_amount'] : 0;
+$shippingFee = $order ? (float) ($order['shipping_fee'] ?? 0) : 0;
+$discount = $order ? round($itemsTotal + $shippingFee - $order['total_amount'], 2) : 0;
+$deliveryLabel = $order && !empty($order['delivery_zone']) ? getDeliveryZoneLabel($order['delivery_zone']) : '';
 
 $pageTitle = $order ? 'Order #' . $order['id'] : 'Order Not Found';
 require_once 'includes/header.php';
@@ -100,10 +105,16 @@ require_once 'includes/header.php';
                                                 <?= renderProductImage($item['image'] ?? '', $item['name'] ?? '', 'product-thumb', 'sm') ?>
                                                 <div>
                                                     <div class="fw-semibold"><?= e($item['name'] ?? 'Product no longer available') ?></div>
+                                                    <?php if (!empty($item['serial_number'])): ?>
+                                                        <div class="small text-body-secondary font-monospace">S/N <?= e($item['serial_number']) ?></div>
+                                                    <?php endif; ?>
                                                     <?php if (!empty($item['color'])): ?>
                                                         <div class="small text-body-secondary">
                                                             <span class="color-dot" style="width: 12px; height: 12px; background-color: <?= e($item['color']) ?>;"></span> <?= e($item['color']) ?>
                                                         </div>
+                                                    <?php endif; ?>
+                                                    <?php if (!empty($item['product_id']) && !empty($item['name']) && $order['status'] !== 'Cancelled'): ?>
+                                                        <a href="product_details.php?id=<?= (int) $item['product_id'] ?>#write-review" class="small fw-semibold text-decoration-none"><i class="bi bi-star"></i> Rate &amp; review</a>
                                                     <?php endif; ?>
                                                 </div>
                                             </div>
@@ -146,6 +157,16 @@ require_once 'includes/header.php';
                             <span>- BDT <?= number_format($discount, 2) ?></span>
                         </div>
                     <?php endif; ?>
+                    <div class="d-flex justify-content-between gap-2 mb-2">
+                        <span class="text-body-secondary">Delivery</span>
+                        <span class="text-nowrap">
+                            <?php if ($shippingFee > 0): ?>
+                                BDT <?= number_format($shippingFee, 2) ?>
+                            <?php else: ?>
+                                <span class="shipping-free">FREE</span>
+                            <?php endif; ?>
+                        </span>
+                    </div>
                     <hr>
                     <div class="d-flex justify-content-between fs-5 fw-bold">
                         <span>Grand Total</span>
@@ -171,12 +192,42 @@ require_once 'includes/header.php';
                             <div><?= !empty($order['shipping_address']) ? nl2br(e($order['shipping_address'])) : 'Not provided' ?></div>
                         </div>
                     </div>
+                    <?php if ($deliveryLabel !== ''): ?>
+                        <div class="d-flex gap-2 mb-2">
+                            <i class="bi bi-truck text-primary"></i>
+                            <div>
+                                <div class="small text-body-secondary">Delivery Area</div>
+                                <div><?= e($deliveryLabel) ?></div>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                    <div class="d-flex gap-2 mb-2">
+                        <i class="bi bi-upc-scan text-primary"></i>
+                        <div>
+                            <div class="small text-body-secondary">Tracking Code</div>
+                            <?php if (!empty($order['tracking_code'])): ?>
+                                <div class="font-monospace fw-semibold"><?= e($order['tracking_code']) ?></div>
+                            <?php else: ?>
+                                <div class="text-body-secondary"><?= $order['status'] === 'Cancelled' ? 'Not shipped' : 'Given when the order ships' ?></div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
                     <div class="d-flex gap-2">
                         <i class="bi bi-credit-card text-primary"></i>
                         <div>
                             <div class="small text-body-secondary">Payment Method</div>
                             <div><?= e($order['payment_method'] ?: 'Cash on Delivery') ?></div>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card border-0 shadow-sm mt-3">
+                <div class="card-body d-flex align-items-center gap-3">
+                    <span class="review-gate-icon"><i class="bi bi-headset" aria-hidden="true"></i></span>
+                    <div>
+                        <h2 class="h6 fw-semibold mb-1">Need help with this order?</h2>
+                        <a href="complaints.php?order=<?= (int) $order['id'] ?>#complaint-form" class="small fw-semibold text-decoration-none">Submit a complaint <i class="bi bi-arrow-right"></i></a>
                     </div>
                 </div>
             </div>

@@ -5,12 +5,12 @@ require_once 'includes/product_helpers.php';
 require_once 'includes/ui_helpers.php';
 require_once 'includes/cart_helpers.php';
 
-$orderId = $_GET['id'] ?? '';
+$orderId = readInputText($_GET, 'id');
 $order = false;
 $items = [];
 $itemsTotal = 0;
 
-if (ctype_digit((string) $orderId)) {
+if (ctype_digit($orderId)) {
     $stmt = $pdo->prepare('SELECT * FROM orders WHERE id = ?');
     $stmt->execute([$orderId]);
     $order = $stmt->fetch();
@@ -27,7 +27,7 @@ if ($order) {
 
 if ($order) {
     $stmt = $pdo->prepare('
-        SELECT order_items.quantity, order_items.price, order_items.color, products.name, products.image
+        SELECT order_items.quantity, order_items.price, order_items.color, products.name, products.image, products.serial_number
         FROM order_items
         LEFT JOIN products ON products.id = order_items.product_id
         WHERE order_items.order_id = ?
@@ -41,7 +41,16 @@ if ($order) {
     }
 }
 
-$discount = $order ? $itemsTotal - $order['total_amount'] : 0;
+$shippingFee = $order ? (float) ($order['shipping_fee'] ?? 0) : 0;
+$discount = $order ? round($itemsTotal + $shippingFee - $order['total_amount'], 2) : 0;
+$deliveryLabel = $order && !empty($order['delivery_zone']) ? getDeliveryZoneLabel($order['delivery_zone']) : '';
+$statusColors = [
+    'Pending' => 'warning',
+    'Confirmed' => 'info',
+    'Shipped' => 'primary',
+    'Delivered' => 'success',
+    'Cancelled' => 'danger',
+];
 
 $pageTitle = $order ? 'Order Placed' : 'Order Not Found';
 require_once 'includes/header.php';
@@ -60,7 +69,7 @@ require_once 'includes/header.php';
                         <i class="bi bi-check-lg"></i>
                     </span>
                     <h1 class="h3 fw-bold mb-2">Order Placed Successfully!</h1>
-                    <p class="text-body-secondary mb-0">Thank you, <?= e($order['customer_name']) ?>. Your order <strong class="text-body">#<?= $order['id'] ?></strong> has been received and is now <span class="badge text-bg-warning"><?= e($order['status']) ?></span>.</p>
+                    <p class="text-body-secondary mb-0">Thank you, <?= e($order['customer_name']) ?>. Your order <strong class="text-body">#<?= $order['id'] ?></strong> has been received and is now <span class="badge text-bg-<?= $statusColors[$order['status']] ?? 'secondary' ?>"><?= e($order['status']) ?></span>.</p>
                 </div>
             </div>
 
@@ -99,6 +108,9 @@ require_once 'includes/header.php';
                             <div class="fw-semibold"><?= e($order['customer_name']) ?></div>
                             <div class="small text-body-secondary"><i class="bi bi-telephone"></i> <?= e($order['phone']) ?></div>
                             <div class="small text-body-secondary mt-1"><?= nl2br(e($order['shipping_address'])) ?></div>
+                            <?php if ($deliveryLabel !== ''): ?>
+                                <div class="small mt-2"><i class="bi bi-truck text-primary"></i> <?= e($deliveryLabel) ?></div>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>
@@ -125,6 +137,9 @@ require_once 'includes/header.php';
                                                 <?= renderProductImage($item['image'] ?? '', '', 'product-thumb', 'sm') ?>
                                                 <div>
                                                     <div class="fw-semibold"><?= e($item['name'] ?? 'Product no longer available') ?></div>
+                                                    <?php if (!empty($item['serial_number'])): ?>
+                                                        <div class="small text-body-secondary font-monospace">S/N <?= e($item['serial_number']) ?></div>
+                                                    <?php endif; ?>
                                                     <?php if (!empty($item['color'])): ?>
                                                         <div class="small text-body-secondary">
                                                             <span class="color-dot" style="width: 12px; height: 12px; background-color: <?= e($item['color']) ?>;"></span> <?= e($item['color']) ?>
@@ -150,6 +165,16 @@ require_once 'includes/header.php';
                                         <td class="text-end text-success text-nowrap">- BDT <?= number_format($discount, 2) ?></td>
                                     </tr>
                                 <?php endif; ?>
+                                <tr>
+                                    <td colspan="3" class="text-end text-body-secondary">Delivery</td>
+                                    <td class="text-end text-nowrap">
+                                        <?php if ($shippingFee > 0): ?>
+                                            BDT <?= number_format($shippingFee, 2) ?>
+                                        <?php else: ?>
+                                            <span class="shipping-free">FREE</span>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
                                 <tr>
                                     <td colspan="3" class="text-end fw-bold">Grand Total</td>
                                     <td class="text-end fw-bold text-nowrap">BDT <?= number_format($order['total_amount'], 2) ?></td>

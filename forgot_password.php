@@ -13,10 +13,10 @@ $email = '';
 $passwordChanged = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? '';
+    $action = readInputText($_POST, 'action');
 
     if ($action === 'verify_email') {
-        $email = strtolower(trim($_POST['email'] ?? ''));
+        $email = strtolower(trim(readInputText($_POST, 'email')));
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'Please enter a valid email address.';
@@ -35,8 +35,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'reset_password' && isset($_SESSION['reset_user_id'])) {
-        $newPassword = $_POST['new_password'] ?? '';
-        $confirmPassword = $_POST['confirm_password'] ?? '';
+        $newPassword = readInputText($_POST, 'new_password');
+        $confirmPassword = readInputText($_POST, 'confirm_password');
 
         if (strlen($newPassword) < 6) {
             $errors[] = 'New password must be at least 6 characters.';

@@ -12,8 +12,8 @@ $error = '';
 $email = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = trim($_POST['email'] ?? '');
-    $password = $_POST['password'] ?? '';
+    $email = trim(readInputText($_POST, 'email'));
+    $password = readInputText($_POST, 'password');
 
     if ($email === '' || $password === '') {
         $error = 'Please enter your email and password.';
@@ -49,8 +49,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Anek+Bangla:wdth,wght@75..125,400..800&family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link href="../assets/css/theme.css?v=3" rel="stylesheet">
-    <link href="assets/style.css?v=3" rel="stylesheet">
+    <link href="../assets/css/theme.css?v=5" rel="stylesheet">
+    <link href="assets/style.css?v=5" rel="stylesheet">
 </head>
 <body class="login-page">
     <div class="login-backdrop" aria-hidden="true"></div>

@@ -2,22 +2,23 @@
 require_once 'auth_check.php';
 require_once '../config/db.php';
 
-$statuses = ['Pending', 'Confirmed', 'Shipped', 'Delivered'];
+$statuses = ['Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'];
 $statusColors = [
     'Pending' => 'warning',
     'Confirmed' => 'info',
     'Shipped' => 'primary',
     'Delivered' => 'success',
+    'Cancelled' => 'danger',
 ];
 
-$status = $_GET['status'] ?? '';
-$fromDate = $_GET['from'] ?? '';
-$toDate = $_GET['to'] ?? '';
+$status = readInputText($_GET, 'status');
+$fromDate = readInputText($_GET, 'from');
+$toDate = readInputText($_GET, 'to');
 
 $sql = 'SELECT id, customer_name, total_amount, coupon_code, status, created_at FROM orders WHERE 1 = 1';
 $params = [];
 
-if (in_array($status, $statuses)) {
+if (in_array($status, $statuses, true)) {
     $sql .= ' AND status = ?';
     $params[] = $status;
 } else {
@@ -42,7 +43,13 @@ $orders = $stmt->fetchAll();
 
 $totalOrders = count($orders);
 $totalRevenue = 0;
+$cancelledCount = 0;
 foreach ($orders as $order) {
+    if ($order['status'] === 'Cancelled') {
+        $cancelledCount++;
+        continue;
+    }
+
     $totalRevenue += $order['total_amount'];
 }
 
@@ -156,7 +163,7 @@ require_once 'includes/header.php';
                 <?php if (!empty($orders)): ?>
                     <tfoot>
                         <tr class="fw-bold">
-                            <td colspan="5">Total (<?= $totalOrders ?> orders)</td>
+                            <td colspan="5">Total (<?= $totalOrders ?> orders<?= $cancelledCount > 0 ? ', ' . $cancelledCount . ' cancelled not counted' : '' ?>)</td>
                             <td class="text-end text-nowrap">BDT <?= number_format($totalRevenue, 2) ?></td>
                         </tr>
                     </tfoot>

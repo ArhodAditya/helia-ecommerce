@@ -4,8 +4,9 @@ require_once '../config/db.php';
 require_once '../includes/product_helpers.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
+    $deleteId = (int) readInputText($_POST, 'delete_id');
     $stmt = $pdo->prepare('SELECT image FROM products WHERE id = ?');
-    $stmt->execute([$_POST['delete_id']]);
+    $stmt->execute([$deleteId]);
     $product = $stmt->fetch();
 
     if ($product) {
@@ -14,7 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
         }
 
         $stmt = $pdo->prepare('DELETE FROM products WHERE id = ?');
-        $stmt->execute([$_POST['delete_id']]);
+        $stmt->execute([$deleteId]);
 
         $_SESSION['message'] = 'Product deleted successfully.';
         $_SESSION['message_type'] = 'success';
@@ -24,9 +25,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
     exit;
 }
 
-$search = trim($_GET['search'] ?? '');
-$categoryFilter = $_GET['category'] ?? '';
-$stockFilter = $_GET['stock'] ?? '';
+$search = trim(readInputText($_GET, 'search'));
+$categoryFilter = readInputText($_GET, 'category');
+$stockFilter = readInputText($_GET, 'stock');
+$flagFilter = readInputText($_GET, 'flag');
 
 $sql = 'SELECT products.*, categories.name AS category_name
         FROM products
@@ -35,8 +37,17 @@ $sql = 'SELECT products.*, categories.name AS category_name
 $params = [];
 
 if ($search !== '') {
-    $sql .= ' AND products.name LIKE ?';
+    $sql .= ' AND (products.name LIKE ? OR products.serial_number LIKE ?)';
     $params[] = '%' . $search . '%';
+    $params[] = '%' . $search . '%';
+}
+
+if ($flagFilter === 'exclusive') {
+    $sql .= ' AND products.is_exclusive = 1';
+} elseif ($flagFilter === 'trending') {
+    $sql .= ' AND products.is_trending = 1';
+} else {
+    $flagFilter = '';
 }
 
 if ($categoryFilter !== '') {
@@ -67,11 +78,11 @@ require_once 'includes/header.php';
 <div class="card border-0 shadow-sm mb-4">
     <div class="card-body">
         <form method="get" class="row g-2 align-items-end">
-            <div class="col-md-5">
+            <div class="col-md-4">
                 <label for="search" class="form-label small text-body-secondary">Search</label>
-                <input type="text" class="form-control" id="search" name="search" placeholder="Search by product name" value="<?= e($search) ?>">
+                <input type="text" class="form-control" id="search" name="search" placeholder="Product name or serial number" value="<?= e($search) ?>">
             </div>
-            <div class="col-sm-6 col-md-3">
+            <div class="col-sm-6 col-md-2">
                 <label for="category" class="form-label small text-body-secondary">Category</label>
                 <select class="form-select" id="category" name="category">
                     <option value="">All categories</option>
@@ -89,6 +100,14 @@ require_once 'includes/header.php';
                     <option value="in" <?= $stockFilter === 'in' ? 'selected' : '' ?>>In Stock</option>
                     <option value="low" <?= $stockFilter === 'low' ? 'selected' : '' ?>>Low Stock</option>
                     <option value="out" <?= $stockFilter === 'out' ? 'selected' : '' ?>>Out of Stock</option>
+                </select>
+            </div>
+            <div class="col-sm-6 col-md-2">
+                <label for="flag" class="form-label small text-body-secondary">Highlight</label>
+                <select class="form-select" id="flag" name="flag">
+                    <option value="">All products</option>
+                    <option value="exclusive" <?= $flagFilter === 'exclusive' ? 'selected' : '' ?>>Exclusive</option>
+                    <option value="trending" <?= $flagFilter === 'trending' ? 'selected' : '' ?>>Trending</option>
                 </select>
             </div>
             <div class="col-md-2 d-flex gap-2">
@@ -112,18 +131,19 @@ require_once 'includes/header.php';
                     <tr>
                         <th>Image</th>
                         <th>Name</th>
+                        <th class="text-nowrap">Serial No.</th>
                         <th>Category</th>
                         <th>Price</th>
                         <th>Stock</th>
                         <th>Colors</th>
-                        <th>Trending</th>
+                        <th>Highlights</th>
                         <th class="text-end">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if (empty($products)): ?>
                         <tr>
-                            <td colspan="8" class="text-center text-body-secondary py-4">No products found.</td>
+                            <td colspan="9" class="text-center text-body-secondary py-4">No products found.</td>
                         </tr>
                     <?php endif; ?>
 
@@ -142,6 +162,7 @@ require_once 'includes/header.php';
                                 <?= renderProductImage($product['image'], $product['name'], 'product-thumb', 'sm', '../') ?>
                             </td>
                             <td class="fw-semibold"><?= e($product['name']) ?></td>
+                            <td><span class="serial-code"><?= e($product['serial_number']) ?></span></td>
                             <td><?= e($product['category_name'] ?? 'Uncategorized') ?></td>
                             <td class="text-nowrap">BDT <?= number_format($product['price'], 2) ?></td>
                             <td class="text-nowrap">
@@ -163,11 +184,17 @@ require_once 'includes/header.php';
                                 <?php endforeach; ?>
                             </td>
                             <td>
-                                <?php if ($product['is_trending']): ?>
-                                    <span class="badge text-bg-primary"><i class="bi bi-fire"></i> Trending</span>
-                                <?php else: ?>
-                                    <span class="text-body-secondary">-</span>
-                                <?php endif; ?>
+                                <div class="d-flex flex-wrap gap-1">
+                                    <?php if ($product['is_trending']): ?>
+                                        <span class="badge text-bg-primary"><i class="bi bi-fire"></i> Trending</span>
+                                    <?php endif; ?>
+                                    <?php if (!empty($product['is_exclusive'])): ?>
+                                        <span class="badge text-bg-dark"><i class="bi bi-gem text-warning"></i> Exclusive</span>
+                                    <?php endif; ?>
+                                    <?php if (!$product['is_trending'] && empty($product['is_exclusive'])): ?>
+                                        <span class="text-body-secondary">-</span>
+                                    <?php endif; ?>
+                                </div>
                             </td>
                             <td class="text-end text-nowrap">
                                 <a href="product_form.php?id=<?= $product['id'] ?>" class="btn btn-sm btn-outline-primary">

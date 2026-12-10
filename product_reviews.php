@@ -3,39 +3,18 @@ session_start();
 require_once 'config/db.php';
 require_once 'includes/product_helpers.php';
 require_once 'includes/ui_helpers.php';
+require_once 'includes/cart_helpers.php';
+require_once 'includes/review_helpers.php';
 
-function showStars($rating)
-{
-    $html = '';
-
-    for ($i = 1; $i <= 5; $i++) {
-        if ($rating >= $i) {
-            $html .= '<i class="bi bi-star-fill"></i>';
-        } elseif ($rating >= $i - 0.5) {
-            $html .= '<i class="bi bi-star-half"></i>';
-        } else {
-            $html .= '<i class="bi bi-star"></i>';
-        }
-    }
-
-    return $html;
-}
-
-$ratingLabels = [
-    5 => 'Excellent',
-    4 => 'Very Good',
-    3 => 'Good',
-    2 => 'Fair',
-    1 => 'Poor',
-];
+$ratingLabels = getReviewRatingLabels();
 
 $products = $pdo->query('SELECT id, name, price, image FROM products ORDER BY name')->fetchAll();
 
-$selectedId = $_GET['product_id'] ?? '';
+$selectedId = readInputText($_GET, 'product_id');
 $selectedProduct = null;
 
 foreach ($products as $product) {
-    if ($product['id'] == $selectedId) {
+    if ((string) $product['id'] === $selectedId) {
         $selectedProduct = $product;
     }
 }
@@ -44,59 +23,55 @@ if (!$selectedProduct) {
     $selectedId = '';
 }
 
+$isLoggedIn = !empty($_SESSION['user_id']);
 $errors = [];
 $form = [
-    'user_name' => $_SESSION['user_name'] ?? '',
     'product_id' => $selectedId,
     'rating' => '',
     'comment' => '',
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $form['user_name'] = trim($_POST['user_name'] ?? '');
-    $form['product_id'] = $_POST['product_id'] ?? '';
-    $form['rating'] = $_POST['rating'] ?? '';
-    $form['comment'] = trim($_POST['comment'] ?? '');
+    $form['product_id'] = readInputText($_POST, 'product_id');
+    $form['rating'] = readInputText($_POST, 'rating');
+    $form['comment'] = trim(readInputText($_POST, 'comment'));
 
-    $productIds = array_column($products, 'id');
+    $productIds = array_map('strval', array_column($products, 'id'));
 
-    if ($form['user_name'] === '') {
-        $errors[] = 'Please enter your name.';
-    } elseif (mb_strlen($form['user_name']) > 100) {
-        $errors[] = 'Name must be 100 characters or less.';
-    }
-
-    if (!in_array($form['product_id'], $productIds)) {
-        $errors[] = 'Please choose a product.';
-    }
-
-    if (!in_array($form['rating'], ['1', '2', '3', '4', '5'], true)) {
-        $errors[] = 'Please choose a rating from 1 to 5 stars.';
-    }
-
-    if ($form['comment'] === '') {
-        $errors[] = 'Please write a short comment.';
-    } elseif (mb_strlen($form['comment']) > 1000) {
-        $errors[] = 'Comment must be 1000 characters or less.';
+    if (!in_array($form['product_id'], $productIds, true)) {
+        $errors[] = 'Please choose a product you have bought.';
+    } else {
+        $errors = submitVerifiedReview($pdo, $form['product_id'], $form['rating'], $form['comment']);
     }
 
     if (empty($errors)) {
-        $stmt = $pdo->prepare('INSERT INTO reviews (product_id, user_name, rating, comment) VALUES (?, ?, ?, ?)');
-        $stmt->execute([$form['product_id'], $form['user_name'], $form['rating'], $form['comment']]);
-
-        $_SESSION['message'] = 'Thank you! Your review has been posted.';
-        $_SESSION['message_type'] = 'success';
-        header('Location: product_reviews.php?product_id=' . $form['product_id']);
+        setFlash('Thank you! Your verified review has been posted.');
+        header('Location: product_reviews.php?product_id=' . (int) $form['product_id']);
         exit;
     }
 }
+
+$reviewableProducts = $isLoggedIn ? getReviewableProducts($pdo, $_SESSION['user_id']) : [];
+$selectedState = $selectedProduct ? getReviewEligibility($pdo, $selectedProduct['id']) : '';
+
+if (!$isLoggedIn) {
+    $gateState = 'guest';
+} elseif ($selectedProduct && $selectedState !== 'eligible') {
+    $gateState = $selectedState;
+} elseif (empty($reviewableProducts)) {
+    $gateState = 'nothing_to_review';
+} else {
+    $gateState = '';
+}
+
+$reviewsLink = 'product_reviews.php' . ($selectedId !== '' ? '?product_id=' . (int) $selectedId : '');
 
 $where = '';
 $params = [];
 
 if ($selectedId !== '') {
     $where = ' WHERE reviews.product_id = ?';
-    $params[] = $selectedId;
+    $params[] = (int) $selectedId;
 }
 
 $stmt = $pdo->prepare('SELECT COUNT(*) AS total, COALESCE(AVG(rating), 0) AS average FROM reviews' . $where);
@@ -129,17 +104,17 @@ require_once 'includes/header.php';
 <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
     <div>
         <h1 class="h4 fw-bold mb-1">Ratings &amp; Reviews</h1>
-        <p class="text-body-secondary mb-0">See what other customers think and share your own experience.</p>
+        <p class="text-body-secondary mb-0">Every review on Helia comes from a verified buyer of that item.</p>
     </div>
     <form method="get" action="product_reviews.php" class="d-flex gap-2">
         <label for="product_filter" class="visually-hidden">Choose a product</label>
         <select class="form-select" id="product_filter" name="product_id" onchange="this.form.submit()">
             <option value="">All Products</option>
             <?php foreach ($products as $product): ?>
-                <option value="<?= $product['id'] ?>" <?= $selectedId == $product['id'] ? 'selected' : '' ?>><?= e($product['name']) ?></option>
+                <option value="<?= (int) $product['id'] ?>" <?= $selectedId === (string) $product['id'] ? 'selected' : '' ?>><?= e($product['name']) ?></option>
             <?php endforeach; ?>
         </select>
-        <button type="submit" class="btn btn-outline-primary"><i class="bi bi-funnel"></i></button>
+        <button type="submit" class="btn btn-outline-primary" aria-label="Filter reviews"><i class="bi bi-funnel"></i></button>
     </form>
 </div>
 
@@ -151,7 +126,7 @@ require_once 'includes/header.php';
                     <div class="d-flex align-items-center gap-3 mb-3">
                         <?= renderProductImage($selectedProduct['image'], $selectedProduct['name'], 'product-thumb product-thumb-lg', 'md') ?>
                         <div>
-                            <h2 class="h6 fw-bold mb-1"><?= e($selectedProduct['name']) ?></h2>
+                            <h2 class="h6 fw-bold mb-1"><a href="product_details.php?id=<?= (int) $selectedProduct['id'] ?>" class="text-reset text-decoration-none"><?= e($selectedProduct['name']) ?></a></h2>
                             <div class="text-body-secondary">BDT <?= number_format($selectedProduct['price'], 2) ?></div>
                         </div>
                     </div>
@@ -162,8 +137,8 @@ require_once 'includes/header.php';
                 <div class="d-flex align-items-center gap-3 mb-3">
                     <span class="display-5 fw-bold"><?= number_format($average, 1) ?></span>
                     <div>
-                        <div class="stars fs-5"><?= showStars($average) ?></div>
-                        <div class="small text-body-secondary">Based on <?= $stats['total'] ?> review(s)</div>
+                        <div class="stars fs-5"><?= renderStars($average) ?></div>
+                        <div class="small text-body-secondary">Based on <?= (int) $stats['total'] ?> review(s)</div>
                     </div>
                 </div>
 
@@ -174,13 +149,13 @@ require_once 'includes/header.php';
                         <div class="progress flex-grow-1" role="progressbar" aria-label="<?= $star ?> star reviews" aria-valuenow="<?= round($percent) ?>" aria-valuemin="0" aria-valuemax="100" style="height: 8px;">
                             <div class="progress-bar bg-warning" style="width: <?= $percent ?>%"></div>
                         </div>
-                        <span class="text-body-secondary text-end" style="width: 2rem;"><?= $count ?></span>
+                        <span class="text-body-secondary text-end" style="width: 2rem;"><?= (int) $count ?></span>
                     </div>
                 <?php endforeach; ?>
             </div>
         </div>
 
-        <div class="card border-0 shadow-sm">
+        <div class="card border-0 shadow-sm" id="write-review">
             <div class="card-body">
                 <h2 class="h6 fw-semibold mb-3">Write a Review</h2>
 
@@ -194,29 +169,26 @@ require_once 'includes/header.php';
                     </div>
                 <?php endif; ?>
 
-                <?php if (empty($products)): ?>
-                    <p class="text-body-secondary mb-0">There are no products to review yet.</p>
+                <?php if ($gateState !== ''): ?>
+                    <?= renderReviewGate($gateState, $selectedProduct, $reviewsLink) ?>
                 <?php else: ?>
-                    <form method="post" action="product_reviews.php<?= $selectedId !== '' ? '?product_id=' . $selectedId : '' ?>">
+                    <form method="post" action="<?= e($reviewsLink) ?>">
                         <div class="mb-3">
-                            <label for="user_name" class="form-label">Your Name</label>
-                            <input type="text" class="form-control" id="user_name" name="user_name" maxlength="100" value="<?= e($form['user_name']) ?>" required>
-                        </div>
-                        <div class="mb-3">
-                            <label for="product_id" class="form-label">Product</label>
+                            <label for="product_id" class="form-label">Product you bought</label>
                             <select class="form-select" id="product_id" name="product_id" required>
                                 <option value="">Select a product</option>
-                                <?php foreach ($products as $product): ?>
-                                    <option value="<?= $product['id'] ?>" <?= $form['product_id'] == $product['id'] ? 'selected' : '' ?>><?= e($product['name']) ?></option>
+                                <?php foreach ($reviewableProducts as $product): ?>
+                                    <option value="<?= (int) $product['id'] ?>" <?= $form['product_id'] === (string) $product['id'] ? 'selected' : '' ?>><?= e($product['name']) ?></option>
                                 <?php endforeach; ?>
                             </select>
+                            <div class="form-text">Only items from your orders that you have not reviewed yet are listed.</div>
                         </div>
                         <div class="mb-3">
                             <label for="rating" class="form-label">Rating</label>
                             <select class="form-select" id="rating" name="rating" required>
                                 <option value="">Select a rating</option>
                                 <?php foreach ($ratingLabels as $value => $label): ?>
-                                    <option value="<?= $value ?>" <?= $form['rating'] == $value ? 'selected' : '' ?>><?= $value ?> Star<?= $value > 1 ? 's' : '' ?> - <?= $label ?></option>
+                                    <option value="<?= $value ?>" <?= $form['rating'] === (string) $value ? 'selected' : '' ?>><?= $value ?> Star<?= $value > 1 ? 's' : '' ?> - <?= e($label) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -224,6 +196,7 @@ require_once 'includes/header.php';
                             <label for="comment" class="form-label">Comment</label>
                             <textarea class="form-control" id="comment" name="comment" rows="4" maxlength="1000" placeholder="What did you like or dislike?" required><?= e($form['comment']) ?></textarea>
                         </div>
+                        <div class="small text-body-secondary mb-3">Posting as <strong><?= e($_SESSION['user_name'] ?? '') ?></strong> <span class="verified-badge ms-1"><i class="bi bi-patch-check-fill" aria-hidden="true"></i> Verified Buyer</span></div>
                         <button type="submit" class="btn btn-primary w-100">
                             <i class="bi bi-send"></i> Submit Review
                         </button>
@@ -235,7 +208,7 @@ require_once 'includes/header.php';
 
     <div class="col-lg-8">
         <?php if (empty($reviews)): ?>
-            <?= renderEmptyState('No reviews yet', $selectedProduct ? 'Nobody has reviewed ' . $selectedProduct['name'] . ' yet. Be the first to write one!' : 'Be the first to share what you think about a product!', '', '', 'bi-chat-square-text') ?>
+            <?= renderEmptyState('No reviews yet', $selectedProduct ? 'Nobody has reviewed ' . $selectedProduct['name'] . ' yet. Verified buyers of this item can be the first to write one.' : 'Verified buyers will be the first to share what they think about our products.', '', '', 'bi-chat-square-text') ?>
         <?php else: ?>
         <div class="card border-0 shadow-sm">
             <div class="card-body">
@@ -248,14 +221,15 @@ require_once 'includes/header.php';
                         <div class="review-avatar"><?= e(mb_strtoupper(mb_substr($review['user_name'], 0, 1))) ?></div>
                         <div class="flex-grow-1">
                             <div class="d-flex flex-wrap justify-content-between gap-2">
-                                <div>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
                                     <span class="fw-semibold"><?= e($review['user_name']) ?></span>
-                                    <span class="stars small ms-1"><?= showStars($review['rating']) ?></span>
+                                    <span class="stars small"><?= renderStars($review['rating']) ?></span>
+                                    <?= renderVerifiedBadge($review) ?>
                                 </div>
-                                <span class="small text-body-secondary"><?= date('d M Y', strtotime($review['created_at'])) ?></span>
+                                <span class="small text-body-secondary"><?= e(date('d M Y', strtotime($review['created_at']))) ?></span>
                             </div>
                             <?php if (!$selectedProduct): ?>
-                                <a href="product_reviews.php?product_id=<?= $review['product_id'] ?>" class="badge bg-body-secondary text-body-emphasis border text-decoration-none mt-1"><?= e($review['product_name']) ?></a>
+                                <a href="product_reviews.php?product_id=<?= (int) $review['product_id'] ?>" class="badge bg-body-secondary text-body-emphasis border text-decoration-none mt-1"><?= e($review['product_name']) ?></a>
                             <?php endif; ?>
                             <p class="mb-0 mt-2"><?= nl2br(e($review['comment'])) ?></p>
                         </div>

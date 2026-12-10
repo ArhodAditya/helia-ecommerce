@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/delivery_helpers.php';
+
 function setFlash($message, $type = 'success')
 {
     $_SESSION['message'] = $message;
@@ -169,7 +171,7 @@ function loadCart($pdo)
     ];
 }
 
-function calculateTotals($items, $coupon)
+function calculateTotals($items, $coupon, $zoneKey = null)
 {
     $subtotal = 0;
 
@@ -179,13 +181,28 @@ function calculateTotals($items, $coupon)
 
     $discountPercent = $coupon ? (int) $coupon['discount_percent'] : 0;
     $discount = round($subtotal * $discountPercent / 100, 2);
+    $zoneKey = isValidDeliveryZone($zoneKey) ? $zoneKey : getSelectedDeliveryZone();
+    $zone = getDeliveryZones()[$zoneKey];
+    $shippingFee = calculateShippingFee($subtotal, $zoneKey);
 
     return [
         'subtotal' => $subtotal,
         'discount_percent' => $discountPercent,
         'discount' => $discount,
-        'grand_total' => $subtotal - $discount,
+        'delivery_zone' => $zoneKey,
+        'delivery_label' => $zone['label'],
+        'standard_fee' => (float) $zone['fee'],
+        'shipping_fee' => $shippingFee,
+        'free_delivery' => $subtotal > 0 && qualifiesForFreeDelivery($subtotal),
+        'grand_total' => $subtotal - $discount + $shippingFee,
     ];
+}
+
+function getCartQuantityStep($value)
+{
+    $value = is_string($value) ? $value : '';
+
+    return in_array($value, ['-1', '1'], true) ? (int) $value : 0;
 }
 
 function renderCheckoutSteps($currentStep)

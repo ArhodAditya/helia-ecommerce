@@ -1,9 +1,13 @@
 <?php
 session_start();
 require_once 'config/db.php';
+require_once 'includes/cart_helpers.php';
+
+$redirect = readInputText($_POST, 'redirect', readInputText($_GET, 'redirect'));
+$redirect = getSafeReturnLink($redirect, '');
 
 if (isset($_SESSION['user_id'])) {
-    header('Location: profile.php');
+    header('Location: ' . ($redirect !== '' ? $redirect : 'profile.php'));
     exit;
 }
 
@@ -11,8 +15,8 @@ $error = '';
 $email = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = strtolower(trim($_POST['email'] ?? ''));
-    $password = $_POST['password'] ?? '';
+    $email = strtolower(trim(readInputText($_POST, 'email')));
+    $password = readInputText($_POST, 'password');
 
     if ($email === '' || $password === '') {
         $error = 'Please enter your email and password.';
@@ -26,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['user_name'] = $user['name'];
 
-            header('Location: profile.php');
+            header('Location: ' . ($redirect !== '' ? $redirect : 'profile.php'));
             exit;
         }
 
@@ -56,7 +60,14 @@ require_once 'includes/header.php';
                     <div class="alert alert-danger py-2"><?= e($error) ?></div>
                 <?php endif; ?>
 
+                <?php if ($redirect !== ''): ?>
+                    <div class="alert alert-info py-2 small"><i class="bi bi-info-circle me-1"></i> Sign in to continue where you left off.</div>
+                <?php endif; ?>
+
                 <form method="post" action="login.php">
+                    <?php if ($redirect !== ''): ?>
+                        <input type="hidden" name="redirect" value="<?= e($redirect) ?>">
+                    <?php endif; ?>
                     <div class="mb-3">
                         <label for="email" class="form-label">Email</label>
                         <input type="email" class="form-control" id="email" name="email" value="<?= e($email) ?>" required autofocus>

@@ -4,7 +4,7 @@ require_once 'config/db.php';
 require_once 'includes/product_helpers.php';
 require_once 'includes/ui_helpers.php';
 
-$keyword = trim($_GET['q'] ?? '');
+$keyword = trim(readInputText($_GET, 'q'));
 $products = [];
 
 if ($keyword !== '') {
@@ -12,10 +12,10 @@ if ($keyword !== '') {
         SELECT products.*, categories.name AS category_name
         FROM products
         LEFT JOIN categories ON categories.id = products.category_id
-        WHERE products.name LIKE ? OR products.description LIKE ?
+        WHERE products.name LIKE ? OR products.description LIKE ? OR products.serial_number LIKE ?
         ORDER BY products.name
     ');
-    $stmt->execute(['%' . $keyword . '%', '%' . $keyword . '%']);
+    $stmt->execute(['%' . $keyword . '%', '%' . $keyword . '%', '%' . $keyword . '%']);
     $products = $stmt->fetchAll();
 }
 
@@ -30,7 +30,7 @@ require_once 'includes/header.php';
             <?= count($products) ?> result(s) found for <strong class="text-body">"<?= e($keyword) ?>"</strong>
         </p>
     <?php else: ?>
-        <p class="text-body-secondary mb-0">Type a product name or a word from its description.</p>
+        <p class="text-body-secondary mb-0">Type a product name, a word from its details or a serial number like HL-ELEC-1004.</p>
     <?php endif; ?>
 </div>
 

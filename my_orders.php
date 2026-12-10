@@ -10,10 +10,11 @@ $statusColors = [
     'Confirmed' => 'info',
     'Shipped' => 'primary',
     'Delivered' => 'success',
+    'Cancelled' => 'danger',
 ];
 
 $stmt = $pdo->prepare('
-    SELECT id, total_amount, coupon_code, status, created_at
+    SELECT id, total_amount, coupon_code, status, tracking_code, created_at
     FROM orders
     WHERE user_id = ?
     ORDER BY created_at DESC, id DESC
@@ -61,7 +62,12 @@ require_once 'includes/header.php';
                     <tbody>
                         <?php foreach ($orders as $order): ?>
                             <tr>
-                                <td class="fw-semibold">#<?= $order['id'] ?></td>
+                                <td>
+                                    <div class="fw-semibold">#<?= $order['id'] ?></div>
+                                    <?php if (!empty($order['tracking_code'])): ?>
+                                        <div class="small text-body-secondary font-monospace text-nowrap"><?= e($order['tracking_code']) ?></div>
+                                    <?php endif; ?>
+                                </td>
                                 <td class="text-nowrap"><?= date('d M Y, h:i A', strtotime($order['created_at'])) ?></td>
                                 <td>
                                     <?php if (!empty($order['coupon_code'])): ?>
@@ -101,6 +107,12 @@ require_once 'includes/header.php';
                         </div>
                         <span class="badge text-bg-<?= $statusColors[$order['status']] ?? 'secondary' ?>"><?= e($order['status']) ?></span>
                     </div>
+                    <?php if (!empty($order['tracking_code'])): ?>
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span class="text-body-secondary">Tracking</span>
+                            <span class="font-monospace"><?= e($order['tracking_code']) ?></span>
+                        </div>
+                    <?php endif; ?>
                     <div class="d-flex justify-content-between small mb-1">
                         <span class="text-body-secondary">Coupon</span>
                         <span><?= !empty($order['coupon_code']) ? e($order['coupon_code']) : '-' ?></span>
